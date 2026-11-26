@@ -319,6 +319,21 @@ function noteFilesLabel(n) {
   return `${names.length} ${names.length === 1 ? 'archivo' : 'archivos'} · ${shown.join(' · ')}${more}`;
 }
 
+function noteExcerpt(n) {
+  const docs = n.docs || [];
+  const doc = docs.find((d) => /readme/i.test(String(d.name || '')))
+    || docs.find((d) => d.kind === 'markdown' && d.markdown)
+    || docs[0];
+  const raw = String(doc?.markdown || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
+    .replace(/[#>*_`~|[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) return '';
+  return raw.length > 180 ? `${raw.slice(0, 177)}…` : raw;
+}
+
 function kindLabel(kind) {
   const map = {
     'kiro-steering': 'Kiro steering',
@@ -395,7 +410,13 @@ function buildHtml(data, opts = {}) {
         .map(
           (n) =>
             `<article class="tile note-card" data-q="${esc([n.title, n.group, n.slug, n.rel, n.status, ...(n.docs || []).map((d) => `${d.title} ${d.name}`)].join(' '))}">
-              <div class="note-card-top"><span class="note-pill">${esc(statusLabel(n.status))}</span>${n.group ? `<span class="note-pill group">${esc(n.group)}</span>` : '<span class="note-pill quiet">Sin grupo</span>'}</div>
+              <button type="button" class="note-open" data-note-task="${esc(n.slug)}">
+                <div class="note-card-top"><span class="note-pill">${esc(statusLabel(n.status))}</span>${n.group ? `<span class="note-pill group">${esc(n.group)}</span>` : '<span class="note-pill quiet">Sin grupo</span>'}</div>
+                <strong>${esc(n.title)}</strong>
+                ${noteExcerpt(n) ? `<span class="note-excerpt">${esc(noteExcerpt(n))}</span>` : ''}
+                <span class="muted">${esc(noteFilesLabel(n))}</span>
+                <code>${esc(n.rel || n.slug)}</code>
+              </button>
               <div class="note-card-edit">
                 <label class="note-title-field">Editar título<input data-note-title-input readonly value="${esc(n.title)}" maxlength="160" aria-label="Título de la nota. Clic para verlo y editarlo completo."/></label>
                 <div class="note-card-row">
@@ -403,12 +424,6 @@ function buildHtml(data, opts = {}) {
                   <button type="button" class="btn" data-note-title-save="${esc(n.slug)}">Guardar</button>
                 </div>
               </div>
-              <button type="button" class="note-open" data-note-task="${esc(n.slug)}">
-              <strong>${esc(n.title)}</strong>
-              <span class="muted">${esc(noteFilesLabel(n))}</span>
-              <code>${esc(n.rel || n.slug)}</code>
-              <span class="cta">Abrir nota</span>
-              </button>
             </article>`,
         )
         .join('')
@@ -697,10 +712,22 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     const chips = [{ id: "*", label: "Todas", count: notes.length }, { id: "__none__", label: "Sin grupo", count: notes.filter((n) => !String(n.group || "").trim()).length }].concat(names.map((name) => ({ id: name, label: name, count: notes.filter((n) => noteGroupKey(n.group) === noteGroupKey(name)).length })));
     box.innerHTML = chips.map((c) => '<button type="button" class="note-filter' + (noteGroupFilter === c.id ? " on" : "") + '" data-note-group-filter="' + noteEsc(c.id) + '">' + noteEsc(c.label) + ' <span>' + c.count + "</span></button>").join("");
   }
+  function noteExcerptText(n) {
+    const docs = n.docs || [];
+    let doc = null;
+    for (let i = 0; i < docs.length; i++) if (/readme/i.test(docs[i].name || "")) { doc = docs[i]; break; }
+    if (!doc) for (let i = 0; i < docs.length; i++) if ((docs[i].kind || "markdown") === "markdown" && docs[i].markdown) { doc = docs[i]; break; }
+    if (!doc) doc = docs[0];
+    const raw = String((doc && doc.markdown) || "").replace(/\`\`\`[\s\S]*?\`\`\`/g, " ").replace(/!\[[^\]]*]\([^)]*\)/g, " ").replace(/[#>*_\`~|[\]()]/g, " ").replace(/\s+/g, " ").trim();
+    if (!raw) return "";
+    return raw.length > 180 ? raw.slice(0, 177) + "…" : raw;
+  }
   function noteCardHtml(n) {
     const q = [n.title, n.group, n.slug, n.rel, n.status].concat((n.docs || []).map((d) => (d.title || "") + " " + (d.name || ""))).join(" ");
     const badge = n.group ? '<span class="note-pill group">' + noteEsc(n.group) + "</span>" : '<span class="note-pill quiet">Sin grupo</span>';
-    return '<article class="tile note-card" data-q="' + noteEsc(q) + '"><div class="note-card-top"><span class="note-pill">' + noteEsc(noteStatus(n.status)) + "</span>" + badge + '</div><div class="note-card-edit"><label class="note-title-field">Editar título<input data-note-title-input readonly value="' + noteEsc(n.title) + '" maxlength="160" aria-label="Título de la nota. Clic para verlo y editarlo completo."></label><div class="note-card-row"><label>Grupo<input data-note-group-input list="note-group-list" value="' + noteEsc(n.group || "") + '" maxlength="40" placeholder="Sin grupo" aria-label="Grupo de la nota"></label><button type="button" class="btn" data-note-title-save="' + noteEsc(n.slug) + '">Guardar</button></div></div><button type="button" class="note-open" data-note-task="' + noteEsc(n.slug) + '"><strong>' + noteEsc(n.title) + '</strong><span class="muted">' + noteEsc(noteFilesLine(n)) + "</span><code>" + noteEsc(n.rel || n.slug) + '</code><span class="cta">Abrir nota</span></button></article>';
+    const excerpt = noteExcerptText(n);
+    const preview = excerpt ? '<span class="note-excerpt">' + noteEsc(excerpt) + "</span>" : "";
+    return '<article class="tile note-card" data-q="' + noteEsc(q) + '"><button type="button" class="note-open" data-note-task="' + noteEsc(n.slug) + '"><div class="note-card-top"><span class="note-pill">' + noteEsc(noteStatus(n.status)) + "</span>" + badge + "</div><strong>" + noteEsc(n.title) + "</strong>" + preview + '<span class="muted">' + noteEsc(noteFilesLine(n)) + "</span><code>" + noteEsc(n.rel || n.slug) + '</code></button><div class="note-card-edit"><label class="note-title-field">Editar título<input data-note-title-input readonly value="' + noteEsc(n.title) + '" maxlength="160" aria-label="Título de la nota. Clic para verlo y editarlo completo."></label><div class="note-card-row"><label>Grupo<input data-note-group-input list="note-group-list" value="' + noteEsc(n.group || "") + '" maxlength="40" placeholder="Sin grupo" aria-label="Grupo de la nota"></label><button type="button" class="btn" data-note-title-save="' + noteEsc(n.slug) + '">Guardar</button></div></div></article>';
   }
   let noteSearchLeaveAsked = false;
   function backToNoteList() {
@@ -710,6 +737,8 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     if (list) list.hidden = false;
     if (reader) reader.hidden = true;
     document.querySelector("main")?.classList.remove("note-focus");
+    document.body.classList.remove("note-reading");
+    setNoteMax(false);
     if (location.hash.startsWith("#n-")) location.hash = "notas";
     return true;
   }
@@ -906,6 +935,16 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     if (!noteDirty()) return true;
     return confirm("Hay cambios sin guardar. ¿Salir sin guardar?");
   }
+  function setNoteMax(on) {
+    const next = typeof on === "boolean" ? on : !document.body.classList.contains("note-max");
+    document.body.classList.toggle("note-max", next);
+    const bar = document.getElementById("note-max-bar");
+    if (bar) bar.hidden = !next;
+    const label = document.getElementById("note-max-title");
+    const title = document.getElementById("note-title");
+    if (label) label.textContent = (title && title.value) || "Nota";
+    document.querySelectorAll("[data-note-max]").forEach((b) => { b.textContent = next ? "Reducir" : "Ampliar"; });
+  }
   function setNoteMode(mode) {
     const split = document.getElementById("note-split");
     const next = mode === "edit" || mode === "view" ? mode : "both";
@@ -1084,7 +1123,11 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     if (shell) {
       shell.classList.toggle("sql-focus", wide);
       shell.classList.toggle("notes-on", notesOn);
-      if (!notesOn) shell.classList.remove("note-focus");
+      if (!notesOn) {
+        shell.classList.remove("note-focus");
+        document.body.classList.remove("note-reading");
+        setNoteMax(false);
+      }
     }
     const top = document.querySelector(".top");
     if (top) top.hidden = notesOn;
@@ -1100,6 +1143,8 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
       if (list) list.hidden = false;
       if (reader) reader.hidden = true;
       document.querySelector("main")?.classList.remove("note-focus");
+      document.body.classList.remove("note-reading");
+      setNoteMax(false);
       refreshNotes();
     }
   }
@@ -1118,14 +1163,17 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     }).catch(() => {});
   }
   function showNote(slug, file) {
+    const reader = document.getElementById("notes-reader");
+    const opening = !reader || reader.hidden;
     showView("notas");
     const list = document.getElementById("notes-list");
-    const reader = document.getElementById("notes-reader");
     const t = notesBy[slug];
     if (!t) {
       if (list) list.hidden = false;
       if (reader) reader.hidden = true;
       document.querySelector("main")?.classList.remove("note-focus");
+      document.body.classList.remove("note-reading");
+      setNoteMax(false);
       if (location.hash !== "#notas") location.hash = "notas";
       return;
     }
@@ -1145,11 +1193,13 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     dropBlobs(noteViewBlobs);
     dropBlobs(notePreviewBlobs);
     if (toc) {
+      toc.hidden = (t.docs || []).length < 2;
       toc.innerHTML = (t.docs || []).map((d) => {
         const on = doc && d.name === doc.name ? " on" : "";
         return '<button type="button" class="btn' + on + '" data-note-task="' + noteEsc(t.slug) + '" data-note-file="' + noteEsc(d.name) + '">' + noteEsc(d.name || noteBaseName(d.title)) + "</button>";
       }).join("");
     }
+    if (opening && window.innerWidth < 1440) document.getElementById("note-tree")?.classList.add("is-collapsed");
     paintNoteTree(t, doc ? doc.name : "");
     const kind = doc && (doc.kind === "html" || doc.kind === "pdf" || doc.kind === "file" || doc.kind === "image" || doc.kind === "text" || doc.kind === "script") ? doc.kind : "markdown";
     const binary = kind === "pdf" || kind === "file" || kind === "image";
@@ -1201,6 +1251,8 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     if (msg) msg.textContent = doc && doc.file ? doc.file : "";
     if (kind === "script" && doc && doc.file) markNoteScriptLink(doc.file);
     document.querySelector("main")?.classList.add("note-focus");
+    document.body.classList.add("note-reading");
+    if (document.body.classList.contains("note-max")) setNoteMax(true);
     const hash = noteHash(t.slug, doc ? doc.name : "");
     const cur = parseNoteHash(location.hash);
     if (cur.slug !== t.slug || cur.file !== (doc ? doc.name : "")) location.hash = hash;
@@ -1275,6 +1327,16 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
       if (!leaveNoteOk()) return;
       showView(go.dataset.go);
       location.hash = go.dataset.go;
+    }
+    if (e.target.closest("[data-note-max]")) {
+      e.preventDefault();
+      setNoteMax();
+      return;
+    }
+    if (e.target.closest("#note-max-exit")) {
+      e.preventDefault();
+      setNoteMax(false);
+      return;
     }
     const treeToggle = e.target.closest("[data-note-tree-toggle]");
     if (treeToggle) {
@@ -1543,6 +1605,7 @@ ${opts.api?.token ? `<script>window.AFN_API={token:${JSON.stringify(opts.api.tok
     if (e.key === "Escape") {
       const titleModal = document.getElementById("note-title-modal");
       if (titleModal && !titleModal.hidden) { closeNoteTitleModal(); return; }
+      if (document.body.classList.contains("note-max")) { setNoteMax(false); return; }
       closeOverlay();
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && document.activeElement?.tagName !== "TEXTAREA") {
@@ -1615,6 +1678,18 @@ ${mapPickerScript()}
   [hidden] { display:none !important; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
   body.notes-on { overflow:hidden; }
+  @media (max-width:1440px) {
+    body.note-reading .app { grid-template-columns:minmax(0,1fr); }
+    body.note-reading aside { display:none; }
+  }
+  body.note-max { overflow:hidden; }
+  body.note-max .app { grid-template-columns:minmax(0,1fr); }
+  body.note-max aside, body.note-max #afn-project, body.note-max .notes-tools, body.note-max .note-tree, body.note-max .note-titlebar, body.note-max .note-filebar, body.note-max .note-foot, body.note-max .note-max-fab { display:none !important; }
+  body.note-max #notes-reader:not([hidden]) { position:fixed; inset:0; z-index:60; background:#1e1e1e; }
+  .note-max-bar { display:flex; align-items:center; gap:.7rem; padding:.45rem .8rem; background:#101820; border-bottom:1px solid var(--line); flex-shrink:0; }
+  .note-max-bar[hidden] { display:none !important; }
+  .note-max-bar strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.95rem; }
+  body.note-max .note-preview .vscode-md, body.note-max #note-article.vscode-md { font-size:17px; line-height:1.65; padding:1.25rem max(1.25rem, calc((100vw - 860px) / 2)) 3rem; }
   .app { display:grid; grid-template-columns:240px minmax(0,1fr); min-height:100%; height:100%; }
   body.notes-on .app { height:100vh; max-height:100vh; overflow:hidden; grid-template-rows:minmax(0,1fr); }
   body.notes-on .app > div, body.notes-on aside { min-height:0; max-height:100%; overflow:hidden; }
@@ -1694,10 +1769,15 @@ ${mapPickerScript()}
   main.notes-on .afn-pick-copy strong { font-size:.82rem; max-width:14rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   main.notes-on .btn { padding:.32rem .65rem; }
   #notes-list { flex:1; min-height:0; overflow:auto; padding:.75rem 1rem 1rem; display:flex; flex-direction:column; }
-  .notes-tools { flex-shrink:0; padding:.85rem 1.1rem .75rem; border-bottom:1px solid var(--line); background:linear-gradient(180deg,#121a24 0%,#0e141c 100%); }
-  .notes-tools-top { display:flex; align-items:flex-start; gap:.8rem; margin:0 0 .7rem; }
-  .notes-tools-top h2 { margin:0; font-size:1.2rem; letter-spacing:-.02em; }
-  .notes-tools-top p { margin:.15rem 0 0; max-width:62ch; }
+  .notes-tools { flex-shrink:0; padding:.55rem .8rem .5rem; border-bottom:1px solid var(--line); background:linear-gradient(180deg,#121a24 0%,#0e141c 100%); }
+  .notes-tools-top { display:flex; align-items:center; gap:.8rem; margin:0 0 .4rem; }
+  .notes-tools-top h2 { margin:0; font-size:1.05rem; letter-spacing:-.02em; }
+  .notes-tools-top p { display:none; }
+  main.note-focus .notes-tools-top, main.note-focus .notes-groups-bar { display:none; }
+  main.note-focus .notes-tools { padding:.35rem .65rem; }
+  main.note-focus .notes-search span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  main.note-focus #notes-q-hint { margin:.2rem 0 0; }
+  main.note-focus #notes-q-hint:empty { display:none; }
   .notes-tools-actions { margin-left:auto; display:flex; align-items:center; gap:.45rem; }
   #notes-sync { margin:0; }
   .notes-search { display:flex; flex-direction:column; align-items:stretch; gap:.28rem; width:100%; min-width:0; }
@@ -1712,24 +1792,31 @@ ${mapPickerScript()}
   .note-filter.on, .note-filter:hover { color:var(--ink); border-color:var(--acc); background:#12352f; }
   .notes-group-create { display:flex; gap:.4rem; flex:1 1 16rem; min-width:14rem; }
   .notes-group-create input { flex:1; width:auto; }
-  #notes-grid.note-board { grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:.9rem; align-items:stretch; }
-  .note-card { gap:.7rem; padding:1rem; border-radius:16px; border:1px solid #2c3c52; background:linear-gradient(180deg,#1a2433 0%,#141c27 100%); box-shadow:0 12px 28px rgba(0,0,0,.18); cursor:default; }
+  #notes-grid.note-board { grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:.6rem; align-items:stretch; }
+  .note-card { gap:.45rem; padding:.75rem; border-radius:14px; border:1px solid #2c3c52; background:linear-gradient(180deg,#1a2433 0%,#141c27 100%); box-shadow:0 8px 18px rgba(0,0,0,.16); cursor:default; }
   .note-card:hover { border-color:#3d5c78; }
   .note-card-top { display:flex; flex-wrap:wrap; gap:.35rem; }
   .note-pill { display:inline-flex; align-items:center; font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; color:var(--acc); background:#12352f; border-radius:999px; padding:.16rem .5rem; }
   .note-pill.group { color:#dbeafe; background:#1e3a5f; }
   .note-pill.quiet { color:var(--muted); background:#1a2330; }
-  .note-card-edit { display:flex; flex-direction:column; gap:.55rem; padding:.7rem; border:1px solid #243246; border-radius:12px; background:#0e1520; }
-  .note-card-edit label { display:flex; flex-direction:column; gap:.22rem; min-width:0; font-size:.66rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
-  .note-title-field input { font-size:1.05rem; }
+  .note-card-edit { display:flex; flex-direction:column; gap:.35rem; padding:.45rem .5rem; border:1px solid #243246; border-radius:10px; background:#0e1520; }
+  .note-card-edit label { display:flex; flex-direction:column; gap:.16rem; min-width:0; font-size:.66rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .note-title-field input { font-size:.92rem; }
+  .note-excerpt { color:#d5deea; font-size:.86rem; line-height:1.35; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .note-card-row, .note-titlebar-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.45rem; align-items:end; }
-  .note-card-edit .btn, .note-titlebar .btn { height:2.45rem; white-space:nowrap; }
+  .note-card-edit .btn, .note-titlebar .btn { height:2.05rem; white-space:nowrap; padding:.28rem .6rem; }
   .note-open { background:transparent; border:0; padding:.15rem 0 0; margin:0; color:inherit; font:inherit; text-align:left; cursor:pointer; display:flex; flex-direction:column; gap:.28rem; width:100%; }
   .note-open strong { font-size:1.05rem; letter-spacing:-.02em; }
   .note-open:hover .cta { text-decoration:underline; }
-  .note-titlebar { display:flex; flex-direction:column; gap:.55rem; padding:.7rem .8rem; border-bottom:1px solid var(--line); background:#101820; flex-shrink:0; }
-  .note-titlebar label { display:flex; flex-direction:column; gap:.22rem; min-width:0; margin:0; font-size:.66rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
-  #note-title { font-size:1.05rem; }
+  .note-titlebar { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:.4rem; align-items:end; padding:.4rem .6rem; border-bottom:1px solid var(--line); background:#101820; flex-shrink:0; }
+  .note-titlebar label { display:flex; flex-direction:column; gap:.16rem; min-width:0; margin:0; font-size:.66rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  #note-title { font-size:.95rem; padding:.4rem .6rem; }
+  .note-titlebar-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:.35rem; align-items:end; }
+  .note-max-fab { position:absolute; top:.55rem; right:.7rem; z-index:2; background:#252526; border:1px solid #454545; color:#f3f3f3; border-radius:8px; padding:.32rem .7rem; font:inherit; cursor:pointer; }
+  .note-max-fab:hover { border-color:var(--acc); color:var(--acc); }
+  @media (max-width:1100px) {
+    .note-titlebar { grid-template-columns:minmax(0,1fr); }
+  }
   @media (max-width:720px) {
     .notes-group-create { grid-template-columns:1fr; display:grid; }
     .notes-tools-actions { margin-left:0; }
@@ -1800,7 +1887,7 @@ ${mapPickerScript()}
   .sql-hl .md-code { color:#ce9178; }
   .sql-hl .md-bq { color:#6a9955; }
   .sql-hl .md-b { color:#d7ba7d; font-weight:700; }
-  .note-preview { overflow:auto; background:#1e1e1e; border:0; border-radius:0; }
+  .note-preview { position:relative; overflow:auto; background:#1e1e1e; border:0; border-radius:0; }
   .note-preview .vscode-md { background:#1e1e1e; color:#d4d4d4; border:0; border-radius:0; max-width:none; min-height:0; font:14px/22px "Segoe WPC", "Segoe UI", system-ui, sans-serif; padding:1em 26px 2rem; }
   .note-preview .vscode-md h1,
   .note-preview .vscode-md h2,
@@ -2134,11 +2221,16 @@ ${textEditorSection()}
       <div id="notes-reader" hidden>
         <div id="note-tree" class="note-tree"></div>
         <div class="note-main">
+        <div id="note-max-bar" class="note-max-bar" hidden>
+          <strong id="note-max-title">Nota</strong>
+          <button type="button" class="btn" id="note-max-exit">Cerrar ampliación</button>
+        </div>
         <div class="note-titlebar">
           <label class="note-title-field">Editar título<input id="note-title" type="text" maxlength="160" readonly autocomplete="off" placeholder="Título para encontrar la nota"/></label>
           <div class="note-titlebar-row">
             <label>Grupo<input id="note-group" type="text" maxlength="40" list="note-group-list" autocomplete="off" placeholder="Sin grupo"/></label>
             <button type="button" class="btn" id="note-title-save">Guardar</button>
+            <button type="button" class="btn" id="note-max" data-note-max>Ampliar</button>
           </div>
         </div>
         <div id="note-toc" class="note-filebar"></div>
@@ -2148,6 +2240,7 @@ ${textEditorSection()}
             ${textEditorHtml('note', 'Editor', 'Seleccioná y Ctrl+D suma la siguiente igual. Ctrl+F busca. Ctrl+S guarda.')}
           </div>
           <div class="note-preview">
+            <button type="button" class="note-max-fab" data-note-max>Ampliar</button>
             <article id="note-article" class="article vscode-md"></article>
             <iframe id="note-frame" title="Vista HTML" sandbox="allow-scripts" hidden></iframe>
           </div>
